@@ -1,0 +1,876 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>V8 发动机 3D 交互展示</title>
+<style>
+  :root{
+    --bg0:#0e1116; --bg1:#171c24;
+    --fg:#e6e9ee; --dim:#8b95a3;
+    --accent:#ff7a2f; --accent2:#4aa8ff;
+    --panel:rgba(16,20,26,.92); --line:rgba(255,255,255,.09);
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;margin:0;overflow:hidden;background:radial-gradient(120% 90% at 50% 0%,#1d242e 0%,#0e1116 60%,#080a0d 100%);color:var(--fg);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+  #app{position:fixed;inset:0}
+  canvas{display:block;touch-action:none}
+
+  /* 顶部标题 */
+  #title{position:fixed;left:20px;top:18px;pointer-events:none;user-select:none}
+  #title h1{margin:0;font-size:18px;letter-spacing:.12em;font-weight:600}
+  #title p{margin:4px 0 0;font-size:12px;color:var(--dim);letter-spacing:.06em}
+
+  /* 底部工具条 */
+  #toolbar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:8px;
+    background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px;backdrop-filter:blur(10px);
+    box-shadow:0 10px 30px rgba(0,0,0,.45);z-index:10;max-width:calc(100vw - 24px);flex-wrap:wrap;justify-content:center}
+  .btn{appearance:none;border:1px solid transparent;background:rgba(255,255,255,.06);color:var(--fg);
+    font-size:13px;padding:9px 14px;border-radius:10px;cursor:pointer;transition:.18s;white-space:nowrap;font-family:inherit}
+  .btn:hover{background:rgba(255,255,255,.12)}
+  .btn.on{background:var(--accent);color:#120a04;border-color:var(--accent);font-weight:600}
+  .btn.ghost{background:transparent;border-color:var(--line)}
+
+  /* 信息面板 */
+  #panel{position:fixed;right:18px;top:18px;width:290px;max-width:calc(100vw - 36px);
+    background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 16px 14px;
+    backdrop-filter:blur(10px);box-shadow:0 12px 36px rgba(0,0,0,.5);
+    transform:translateX(120%);transition:transform .28s cubic-bezier(.22,.8,.3,1);z-index:11}
+  #panel.show{transform:translateX(0)}
+  #panel h2{margin:0 0 2px;font-size:16px;letter-spacing:.04em}
+  #panel .tag{display:inline-block;font-size:11px;color:var(--accent);border:1px solid rgba(255,122,47,.4);
+    border-radius:6px;padding:1px 7px;margin-bottom:10px}
+  #panel dl{margin:0;font-size:13px;line-height:1.62}
+  #panel dt{color:var(--dim);font-size:11px;letter-spacing:.08em;margin-top:9px}
+  #panel dd{margin:2px 0 0;color:var(--fg)}
+  #panel .close{position:absolute;right:10px;top:10px;background:none;border:none;color:var(--dim);
+    font-size:18px;cursor:pointer;line-height:1;padding:4px}
+
+  /* 提示 */
+  #hint{position:fixed;left:20px;bottom:22px;font-size:11.5px;color:var(--dim);line-height:1.7;
+    pointer-events:none;user-select:none;max-width:44vw}
+  @media (max-width:720px){
+    #hint{display:none}
+    #title h1{font-size:15px}
+    #toolbar{bottom:12px;padding:6px;gap:6px}
+    .btn{font-size:12px;padding:8px 11px}
+    #panel{right:10px;left:10px;top:auto;bottom:76px;width:auto;transform:translateY(120%)}
+    #panel.show{transform:translateY(0)}
+  }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<div id="title">
+  <h1>V8 ENGINE · 90°</h1>
+  <p>程序化建模 · 拖拽旋转 · 滚轮缩放 · 点击部件</p>
+</div>
+
+<div id="toolbar">
+  <button class="btn on" id="btnAuto">自动旋转</button>
+  <button class="btn" id="btnExplode">拆解 / 复位</button>
+  <button class="btn" id="btnLabels">显示标签</button>
+  <button class="btn ghost" id="btnReset">重置视角</button>
+</div>
+
+<div id="panel">
+  <button class="close" id="btnClose">×</button>
+  <h2 id="pName">—</h2>
+  <div class="tag" id="pTag">部件</div>
+  <dl>
+    <dt>功能</dt><dd id="pFunc">—</dd>
+    <dt>材料 / 加工</dt><dd id="pMat">—</dd>
+  </dl>
+</div>
+
+<div id="hint">
+  拖拽 = 旋转视角　滚轮 / 双指 = 缩放<br />
+  点击任意部件查看信息
+</div>
+
+<!-- Three.js r150 UMD（经典脚本，双击即可运行） -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.150.1/build/three.min.js"></script>
+<script>
+if (!window.THREE) {
+  document.write('<script src="https://unpkg.com/three@0.150.1/build/three.min.js"><\/script>');
+}
+</script>
+
+<script>
+/* =========================================================================
+   V8 发动机 3D 展示
+   结构：配置 → 材质 → 零件构建 → 场景 → 交互 → 动画
+   坐标系：X 为曲轴轴向（前后），Y 向上，Z 左右
+   ========================================================================= */
+(function () {
+  'use strict';
+
+  if (!window.THREE) { alert('Three.js 加载失败，请检查网络后刷新'); return; }
+
+  /* ------------------------------ 0. 配置 ------------------------------ */
+  const CFG = {
+    vAngle: 45 * Math.PI / 180,   // 每侧与竖直方向夹角（合计 90°）
+    crankR: 0.55,                 // 曲柄半径
+    rodL: 1.60,                   // 连杆长度
+    bore: 0.42,                   // 活塞半径
+    cylX: [-1.95, -0.65, 0.65, 1.95], // 4 个曲柄销的轴向位置
+    phase: [0, 90, 270, 180],     // 十字曲轴相位（度）
+    spin: 0.9,                    // 曲轴转速 rad/s
+    camSpin: 0.45                 // 凸轮轴 = 曲轴一半
+  };
+  const C = Math.cos(CFG.vAngle), S = Math.sin(CFG.vAngle);
+  const U_R = new THREE.Vector3(0, C, S);   // 右列气缸轴单位向量
+  const U_L = new THREE.Vector3(0, C, -S);  // 左列气缸轴单位向量
+
+  /* ------------------------------ 1. 材质 ------------------------------ */
+  const MAT = {
+    alu:      new THREE.MeshStandardMaterial({ color: 0x9aa1a8, metalness: 0.92, roughness: 0.34 }),
+    aluDark:  new THREE.MeshStandardMaterial({ color: 0x6d747c, metalness: 0.88, roughness: 0.42 }),
+    iron:     new THREE.MeshStandardMaterial({ color: 0x40464d, metalness: 0.72, roughness: 0.62 }),
+    steel:    new THREE.MeshStandardMaterial({ color: 0x9fa6ae, metalness: 0.96, roughness: 0.22 }),
+    steelDark:new THREE.MeshStandardMaterial({ color: 0x5a616a, metalness: 0.9,  roughness: 0.3  }),
+    piston:   new THREE.MeshStandardMaterial({ color: 0xb9bec4, metalness: 0.9,  roughness: 0.26 }),
+    ceramic:  new THREE.MeshStandardMaterial({ color: 0xe8e4da, metalness: 0.1,  roughness: 0.55 }),
+    rubber:   new THREE.MeshStandardMaterial({ color: 0x1a1d21, metalness: 0.15, roughness: 0.85 }),
+    accent:   new THREE.MeshStandardMaterial({ color: 0xd2601e, metalness: 0.7,  roughness: 0.4  }),
+    copper:   new THREE.MeshStandardMaterial({ color: 0xb87333, metalness: 0.95, roughness: 0.35 }),
+    stand:    new THREE.MeshStandardMaterial({ color: 0x22272e, metalness: 0.5,  roughness: 0.7  })
+  };
+  // 每个可点击零件使用独立材质副本，便于单独高亮
+  function mat(base, hex) {
+    const m = base.clone();
+    if (hex != null) m.color.setHex(hex);
+    return m;
+  }
+
+  /* ------------------------------ 2. 零件数据 ------------------------------ */
+  // 点击信息：key → { name, tag, func, material }
+  const INFO = {
+    block:   { name: '缸体', tag: 'BLOCK', func: '承载气缸、曲轴与冷却水套，是发动机的骨架，V 型 90° 布局让两列气缸共用一根曲轴。', material: '蠕墨铸铁 / 铝合金，砂型铸造后精镗缸孔' },
+    head:    { name: '缸盖', tag: 'CYLINDER HEAD', func: '与活塞顶面围成燃烧室，安装气门、火花塞与凸轮轴，控制进排气通道。', material: '铝合金压铸，燃烧室与气门座精铣' },
+    piston:  { name: '活塞', tag: 'PISTON', func: '在气缸内往复运动，把燃烧压力转化为直线力，经连杆传给曲轴。', material: '铝硅合金，锻造 + 精车，顶部阳极氧化' },
+    ring:    { name: '活塞环', tag: 'PISTON RING', func: '密封燃烧室、刮油并导热，防止燃气下窜与机油上窜。', material: '合金铸铁 / 镀铬钢环' },
+    rod:     { name: '连杆', tag: 'CONNECTING ROD', func: '连接活塞与曲轴，把往复运动转换为旋转运动，承受拉压交变载荷。', material: '锻钢（40Cr），模锻 + 精镗两端孔' },
+    crank:   { name: '曲轴', tag: 'CRANKSHAFT', func: '汇集 8 个气缸的做功冲程，输出连续扭矩；平衡块抵消旋转惯性力。', material: '锻钢 / 球墨铸铁，模锻后轴颈磨削' },
+    counter: { name: '平衡块', tag: 'COUNTERWEIGHT', func: '抵消曲柄销与连杆的旋转惯性力，降低振动与主轴承载荷。', material: '与曲轴一体锻造' },
+    cam:     { name: '凸轮轴', tag: 'CAMSHAFT', func: '以曲轴一半转速旋转，靠凸轮型线按时开闭气门，决定配气相位。', material: '合金铸铁，凸轮型线磨削' },
+    valve:   { name: '气门', tag: 'VALVE', func: '进气门吸入混合气，排气门排出废气；由凸轮驱动、弹簧回位。', material: '进气门 4Cr9Si2，排气门 21-4N 耐热钢' },
+    spark:   { name: '火花塞', tag: 'SPARK PLUG', func: '在压缩行程末端跳火点燃混合气，是汽油机的点火源。', material: '陶瓷绝缘体 + 钢壳体 + 铱/铂电极' },
+    intake:  { name: '进气歧管', tag: 'INTAKE MANIFOLD', func: '把节气门后的空气均匀分配到 8 个气缸，长度与容积影响进气惯性。', material: '铝合金铸造 / 工程塑料注塑' },
+    exhaust: { name: '排气歧管', tag: 'EXHAUST MANIFOLD', func: '汇集各缸废气送入催化器与消声器，需耐高温与热疲劳。', material: '耐热铸铁 / 不锈钢焊接' },
+    flywheel:{ name: '飞轮', tag: 'FLYWHEEL', func: '储存做功冲程的动能，平顺输出；外缘齿圈供起动机啮合。', material: '灰铸铁，车削 + 动平衡' },
+    timing:  { name: '正时齿轮', tag: 'TIMING GEAR', func: '按 2:1 传动比驱动凸轮轴，保证曲轴与配气相位同步。', material: '20CrMnTi 渗碳淬火，滚齿加工' },
+    oilpan:  { name: '油底壳', tag: 'OIL PAN', func: '储存机油、封闭曲轴箱，底部集油坑供机油泵吸油。', material: '钢板冲压 / 铝合金铸造' },
+    stand:   { name: '展示台', tag: 'DISPLAY BASE', func: '展示用底座，不属于发动机本体。', material: '阳极氧化铝' }
+  };
+
+  /* ------------------------------ 3. 场景 ------------------------------ */
+  const app = document.getElementById('app');
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  app.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0x0b0e12, 16, 34);
+
+  const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 200);
+
+  // 程序生成的渐变环境贴图（不加载任何外部资源），让金属有反射
+  (function buildEnv() {
+    const c = document.createElement('canvas');
+    c.width = 32; c.height = 256;
+    const ctx = c.getContext('2d');
+    const g = ctx.createLinearGradient(0, 0, 0, 256);
+    g.addColorStop(0.00, '#c9d6e6');
+    g.addColorStop(0.35, '#5c6a7d');
+    g.addColorStop(0.55, '#2b333d');
+    g.addColorStop(1.00, '#0a0c10');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 32, 256);
+    const tex = new THREE.CanvasTexture(c);
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    tex.encoding = THREE.sRGBEncoding;
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromEquirectangular(tex).texture;
+    scene.background = tex;              // 渐变天空，避免纯黑
+    pmrem.dispose();
+  })();
+
+  /* 灯光：主光 + 补光 + 轮廓光 */
+  const key = new THREE.DirectionalLight(0xffffff, 2.6);
+  key.position.set(6, 9, 7);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.camera.near = 1; key.shadow.camera.far = 40;
+  key.shadow.camera.left = -8; key.shadow.camera.right = 8;
+  key.shadow.camera.top = 8; key.shadow.camera.bottom = -8;
+  key.shadow.bias = -0.0012;
+  scene.add(key);
+
+  const fill = new THREE.DirectionalLight(0x9fc4ff, 0.55);
+  fill.position.set(-7, 4, -6);
+  scene.add(fill);
+
+  const rim = new THREE.PointLight(0xff8a3d, 1.6, 26, 2);
+  rim.position.set(-4, 3.2, -5);
+  scene.add(rim);
+
+  const hemi = new THREE.HemisphereLight(0xbdd3ff, 0x14171c, 0.55);
+  scene.add(hemi);
+
+  /* ------------------------------ 4. 建模工具 ------------------------------ */
+  const engine = new THREE.Group();
+  scene.add(engine);
+
+  const parts = [];      // 可参与拆解/点击的顶层部件
+  const clickable = [];  // 射线检测目标
+
+  function mesh(geo, material, partKey, parent) {
+    const m = new THREE.Mesh(geo, material);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    if (partKey) m.userData.part = partKey;
+    if (parent) parent.add(m);
+    return m;
+  }
+
+  // 注册一个部件（顶层组），记录拆解方向与距离
+  function registerPart(obj, key, dir, dist) {
+    obj.userData.part = key;
+    obj.userData.basePos = obj.position.clone();
+    obj.userData.explodeDir = dir.clone().normalize();
+    obj.userData.explodeDist = dist;
+    obj.traverse(function (o) { if (o.isMesh && !o.userData.part) o.userData.part = key; });
+    parts.push(obj);
+    clickable.push(obj);
+    return obj;
+  }
+
+  /* ---------- 4.1 展示台 ---------- */
+  const stand = new THREE.Group();
+  mesh(new THREE.CylinderGeometry(4.4, 4.7, 0.28, 56), mat(MAT.stand), 'stand', stand).position.y = -2.15;
+  mesh(new THREE.CylinderGeometry(4.0, 4.0, 0.03, 56), mat(MAT.aluDark, 0x2a2f36), 'stand', stand).position.y = -2.0;
+  engine.add(stand);
+  registerPart(stand, 'stand', new THREE.Vector3(0, -1, 0), 0.6);
+
+  /* ---------- 4.2 缸体 ---------- */
+  const block = new THREE.Group();
+
+  // 曲轴箱
+  const crankcase = mesh(new THREE.BoxGeometry(5.5, 0.8, 1.72), mat(MAT.iron, 0x39404a), 'block', block);
+  crankcase.position.set(0, -0.34, 0);
+
+  // 两列缸体（沿自身轴倾斜 45°）
+  [1, -1].forEach(function (sgn) {
+    const u = sgn > 0 ? U_R : U_L;
+    const body = mesh(new THREE.BoxGeometry(5.4, 1.95, 1.16), mat(MAT.aluDark, 0x767d86), 'block', block);
+    body.position.copy(u).multiplyScalar(1.28);
+    body.rotation.x = sgn * CFG.vAngle;
+
+    // 缸孔（深色圆柱，视觉上表示镗孔）
+    CFG.cylX.forEach(function (x) {
+      const bore = mesh(new THREE.CylinderGeometry(CFG.bore + 0.045, CFG.bore + 0.045, 1.9, 20, 1, true), mat(MAT.iron, 0x16191d), 'block', block);
+      bore.position.copy(u).multiplyScalar(1.28).setX(x);
+      bore.rotation.x = sgn * CFG.vAngle;
+      bore.material.side = THREE.DoubleSide;
+    });
+
+    // 外侧加强筋
+    for (let i = 0; i < 5; i++) {
+      const rib = mesh(new THREE.BoxGeometry(0.1, 1.5, 0.08), mat(MAT.aluDark, 0x646b74), 'block', block);
+      rib.position.copy(u).multiplyScalar(1.5);
+      rib.position.x = -2.4 + i * 1.2;
+      rib.rotation.x = sgn * CFG.vAngle;
+    }
+  });
+
+  engine.add(block);
+  registerPart(block, 'block', new THREE.Vector3(0, 1, 0), 1.2);
+
+  /* ---------- 4.3 缸盖（左右各一） ---------- */
+  const heads = [];
+  const valves = [];   // 所有气门，运行时做开闭动画
+  [1, -1].forEach(function (sgn) {
+    const u = sgn > 0 ? U_R : U_L;
+    const g = new THREE.Group();
+
+    const head = mesh(new THREE.BoxGeometry(5.4, 0.72, 1.18), mat(MAT.alu, 0xa3a9b0), 'head', g);
+    head.position.copy(u).multiplyScalar(2.66);
+    head.rotation.x = sgn * CFG.vAngle;
+
+    // 气门室盖
+    const cover = mesh(new THREE.BoxGeometry(5.15, 0.22, 1.02), mat(MAT.accent, 0xc4561a), 'head', g);
+    cover.position.copy(u).multiplyScalar(3.06);
+    cover.rotation.x = sgn * CFG.vAngle;
+
+    // 气门（每缸 2 个：进 / 排）
+    CFG.cylX.forEach(function (x) {
+      [-0.22, 0.22].forEach(function (off) {
+        const v = mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.1, 10), mat(MAT.steel), 'valve', g);
+        v.position.copy(u).multiplyScalar(2.28);
+        v.position.x = x;
+        // 在气缸轴垂直方向做偏置
+        v.position.z += off * (sgn > 0 ? 1 : -1) * 0.9;
+        v.rotation.x = sgn * CFG.vAngle;
+        v.userData.valve = true;
+        v.userData.base = v.position.clone();
+        v.userData.axis = u.clone();           // 气缸轴：气门沿此方向下沉
+        v.userData.phase = (x * 1.7 + off * 4) + (sgn > 0 ? 0 : Math.PI);
+        valves.push(v);
+      });
+    });
+
+    // 火花塞
+    CFG.cylX.forEach(function (x) {
+      const sp = new THREE.Group();
+      const bodyMesh = mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.34, 12), mat(MAT.steel, 0x8e959d), 'spark', sp);
+      const ceramic = mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.26, 12), mat(MAT.ceramic), 'spark', sp);
+      ceramic.position.y = 0.28;
+      sp.position.copy(u).multiplyScalar(3.16).setX(x);
+      sp.rotation.x = sgn * CFG.vAngle;
+      g.add(sp);
+    });
+
+    engine.add(g);
+    registerPart(g, 'head', u.clone(), 2.4);
+    heads.push(g);
+  });
+
+  /* ---------- 4.4 曲轴 ---------- */
+  const crank = new THREE.Group();
+
+  // 主轴颈
+  const shaft = mesh(new THREE.CylinderGeometry(0.24, 0.24, 6.2, 20), mat(MAT.steel, 0x9aa1a9), 'crank', crank);
+  shaft.rotation.z = Math.PI / 2;
+
+  // 曲柄臂 + 平衡块 + 连杆轴颈
+  CFG.cylX.forEach(function (x, j) {
+    const ph = CFG.phase[j] * Math.PI / 180;
+
+    [1, -1].forEach(function (side) {
+      const arm = mesh(new THREE.BoxGeometry(0.16, 1.42, 0.42), mat(MAT.steelDark, 0x6a717a), 'crank', crank);
+      arm.position.set(x + side * 0.34, 0, 0);
+      arm.rotation.x = ph;
+
+      // 平衡块：半圆盘，装在曲柄销的反侧
+      const cwGeo = new THREE.CylinderGeometry(0.60, 0.60, 0.15, 24, 1, false, 0, Math.PI);
+      cwGeo.rotateZ(Math.PI / 2);
+      const cw = new THREE.Mesh(cwGeo, mat(MAT.steelDark, 0x565d66));
+      cw.castShadow = true;
+      cw.userData.part = 'counter';
+      cw.position.set(x + side * 0.34, 0, 0);
+      cw.rotation.x = ph + Math.PI;
+    });
+
+    // 连杆轴颈
+    const pin = mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.66, 16), mat(MAT.steel, 0xa8afb7), 'crank', crank);
+    pin.rotation.z = Math.PI / 2;
+    pin.position.set(x, CFG.crankR * Math.cos(ph), CFG.crankR * Math.sin(ph));
+    pin.userData.crankPin = { x: x, ph: ph };
+  });
+
+  engine.add(crank);
+  registerPart(crank, 'crank', new THREE.Vector3(0, 0, 1), 1.6);
+
+  /* ---------- 4.5 活塞与连杆 ---------- */
+  const rods = [];       // 每缸：{ piston, rod, j, side }
+  [1, -1].forEach(function (sgn) {
+    const u = sgn > 0 ? U_R : U_L;
+    CFG.cylX.forEach(function (x, j) {
+      // 活塞
+      const pg = new THREE.Group();
+      const body = mesh(new THREE.CylinderGeometry(CFG.bore, CFG.bore, 0.52, 22), mat(MAT.piston), 'piston', pg);
+      const crown = mesh(new THREE.CylinderGeometry(CFG.bore * 0.96, CFG.bore, 0.06, 22), mat(MAT.piston, 0xc7ccd2), 'piston', pg);
+      crown.position.y = 0.29;
+      [0.14, 0.05].forEach(function (yy) {
+        const ring = mesh(new THREE.TorusGeometry(CFG.bore * 0.99, 0.022, 8, 24), mat(MAT.steelDark, 0x3d434a), 'ring', pg);
+        ring.rotation.x = Math.PI / 2;
+        ring.position.y = yy;
+      });
+      const pinHole = mesh(new THREE.CylinderGeometry(0.085, 0.085, CFG.bore * 1.9, 12), mat(MAT.steelDark, 0x50565d), 'piston', pg);
+      pinHole.rotation.z = Math.PI / 2;
+
+      engine.add(pg);
+      pg.userData.part = 'piston';
+      pg.userData.explodeDir = u.clone();
+      pg.userData.explodeDist = 3.6;
+      pg.userData.dynamic = true;
+      parts.push(pg);
+      clickable.push(pg);
+
+      // 连杆（默认沿 Y 轴，运行时用四元数对齐两端）
+      const rg = new THREE.Group();
+      const beam = mesh(new THREE.CylinderGeometry(0.075, 0.105, CFG.rodL, 12), mat(MAT.steel, 0x8d949c), 'rod', rg);
+      const bigEnd = mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.3, 16), mat(MAT.steelDark, 0x6f767e), 'rod', rg);
+      bigEnd.rotation.x = Math.PI / 2;
+      bigEnd.position.y = -CFG.rodL / 2;
+      const smallEnd = mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.26, 14), mat(MAT.steelDark, 0x747b83), 'rod', rg);
+      smallEnd.rotation.x = Math.PI / 2;
+      smallEnd.position.y = CFG.rodL / 2;
+
+      engine.add(rg);
+      rg.userData.part = 'rod';
+      rg.userData.explodeDir = u.clone().multiplyScalar(0.6).add(new THREE.Vector3(0, 0, sgn * 0.8));
+      rg.userData.explodeDist = 2.6;
+      rg.userData.dynamic = true;
+      parts.push(rg);
+      clickable.push(rg);
+
+      rods.push({ piston: pg, rod: rg, j: j, side: sgn, u: u.clone(), x: x });
+    });
+  });
+
+  /* ---------- 4.6 凸轮轴 ---------- */
+  const cams = [];
+  [1, -1].forEach(function (sgn) {
+    const u = sgn > 0 ? U_R : U_L;
+    const g = new THREE.Group();        // 外层：负责 45° 倾斜
+    const spinner = new THREE.Group();  // 内层：绕本地 X 旋转（= 世界 X 轴）
+    g.add(spinner);
+
+    const tube = mesh(new THREE.CylinderGeometry(0.115, 0.115, 5.4, 16), mat(MAT.steel, 0x9aa1a9), 'cam', spinner);
+    tube.rotation.z = Math.PI / 2;
+
+    CFG.cylX.forEach(function (x, j) {
+      [-0.2, 0.2].forEach(function (off, k) {
+        const geo = new THREE.CylinderGeometry(0.15, 0.15, 0.13, 16);
+        geo.rotateZ(Math.PI / 2);     // 圆柱轴 → X
+        const lobe = new THREE.Mesh(geo, mat(MAT.steel, 0xa7aeb6));
+        lobe.castShadow = true;
+        lobe.userData.part = 'cam';
+        lobe.scale.set(1, 1.45, 1);   // Y 方向拉长 → 椭圆凸轮轮廓
+        lobe.position.set(x + off, 0, 0);
+        lobe.rotation.x = (j * 90 + k * 180) * Math.PI / 180;
+        spinner.add(lobe);
+      });
+    });
+
+    g.position.copy(u).multiplyScalar(3.24);
+    g.rotation.x = sgn * CFG.vAngle;
+    g.userData.spinner = spinner;
+    engine.add(g);
+    registerPart(g, 'cam', u.clone().add(new THREE.Vector3(0, 0.5, 0)), 2.0);
+    cams.push(g);
+  });
+
+  /* ---------- 4.7 进气 / 排气歧管 ---------- */
+  // 进气：V 谷中间，沿 X 的主管 + 8 根支管
+  const intake = new THREE.Group();
+  const inMain = mesh(new THREE.CylinderGeometry(0.24, 0.24, 5.0, 18), mat(MAT.alu, 0x99a0a8), 'intake', intake);
+  inMain.rotation.z = Math.PI / 2;
+  inMain.position.set(0, 1.62, 0);
+  [1, -1].forEach(function (sgn) {
+    CFG.cylX.forEach(function (x) {
+      const runner = mesh(new THREE.CylinderGeometry(0.1, 0.125, 0.92, 12), mat(MAT.alu, 0x8e959d), 'intake', intake);
+      runner.position.set(x, 1.92, sgn * 0.36);
+      runner.rotation.x = sgn * 0.52;
+    });
+  });
+  engine.add(intake);
+  registerPart(intake, 'intake', new THREE.Vector3(0, 1, 0), 2.2);
+
+  // 排气：两侧外挂
+  [1, -1].forEach(function (sgn) {
+    const g = new THREE.Group();
+    const main = mesh(new THREE.CylinderGeometry(0.22, 0.22, 4.6, 16), mat(MAT.steelDark, 0x4b5158), 'exhaust', g);
+    main.rotation.z = Math.PI / 2;
+    main.position.copy(sgn > 0 ? U_R : U_L).multiplyScalar(1.95);
+    main.position.z += sgn * 0.78;
+    main.position.y += 0.06;
+    CFG.cylX.forEach(function (x) {
+      const br = mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.72, 10), mat(MAT.steelDark, 0x565c64), 'exhaust', g);
+      br.position.set(x, main.position.y + 0.05, main.position.z - sgn * 0.3);
+      br.rotation.x = sgn * 0.55;
+    });
+    engine.add(g);
+    registerPart(g, 'exhaust', (sgn > 0 ? U_R : U_L).clone().multiplyScalar(1.6), 2.0);
+  });
+
+  /* ---------- 4.8 飞轮 ---------- */
+  const flywheel = new THREE.Group();
+  const fw = mesh(new THREE.CylinderGeometry(1.25, 1.25, 0.16, 40), mat(MAT.steelDark, 0x5f666e), 'flywheel', flywheel);
+  fw.rotation.z = Math.PI / 2;
+  // 齿圈
+  for (let i = 0; i < 44; i++) {
+    const a = (i / 44) * Math.PI * 2;
+    const tooth = mesh(new THREE.BoxGeometry(0.08, 0.1, 0.1), mat(MAT.steel, 0x7d848c), 'flywheel', flywheel);
+    tooth.position.set(0, Math.sin(a) * 1.33, Math.cos(a) * 1.33);
+    tooth.rotation.x = -a;
+  }
+  flywheel.position.x = -3.35;
+  engine.add(flywheel);
+  registerPart(flywheel, 'flywheel', new THREE.Vector3(-1, 0, 0), 2.4);
+
+  /* ---------- 4.9 正时齿轮 ---------- */
+  const timing = new THREE.Group();
+  const tg1 = mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.14, 24), mat(MAT.steel, 0x8a9199), 'timing', timing);
+  tg1.rotation.z = Math.PI / 2;
+  for (let i = 0; i < 26; i++) {
+    const a = (i / 26) * Math.PI * 2;
+    const t = mesh(new THREE.BoxGeometry(0.07, 0.07, 0.07), mat(MAT.steel, 0x8a9199), 'timing', timing);
+    t.position.set(0, Math.sin(a) * 0.5, Math.cos(a) * 0.5);
+  }
+  const tg2 = mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.13, 20), mat(MAT.steel, 0x7d848c), 'timing', timing);
+  tg2.rotation.z = Math.PI / 2;
+  tg2.position.set(0, 1.15, 0);
+  const belt = mesh(new THREE.BoxGeometry(0.1, 1.0, 0.22), mat(MAT.rubber), 'timing', timing);
+  belt.position.set(0, 0.58, 0.0);
+  timing.position.x = 3.3;
+  engine.add(timing);
+  registerPart(timing, 'timing', new THREE.Vector3(1, 0.4, 0), 2.0);
+
+  /* ---------- 4.10 油底壳 ---------- */
+  const oilpan = new THREE.Group();
+  const pan = mesh(new THREE.BoxGeometry(5.0, 0.62, 1.7), mat(MAT.aluDark, 0x5a616a), 'oilpan', oilpan);
+  pan.position.y = -1.35;
+  const panBottom = mesh(new THREE.BoxGeometry(4.4, 0.3, 1.3), mat(MAT.aluDark, 0x4c535b), 'oilpan', oilpan);
+  panBottom.position.y = -1.7;
+  engine.add(oilpan);
+  registerPart(oilpan, 'oilpan', new THREE.Vector3(0, -1, 0), 1.6);
+
+  /* ------------------------------ 4.11 标签（Canvas 文字精灵） ------------------------------ */
+  const labels = [];
+
+  function makeLabel(text) {
+    const fs = 40, padX = 22, padY = 14;
+    const measure = document.createElement('canvas').getContext('2d');
+    measure.font = 'bold ' + fs + 'px "Microsoft YaHei","PingFang SC",sans-serif';
+    const tw = Math.ceil(measure.measureText(text).width);
+    const w = tw + padX * 2, h = fs + padY * 2;
+
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d');
+    // 圆角底板
+    const r = 14;
+    ctx.beginPath();
+    ctx.moveTo(r, 0); ctx.lineTo(w - r, 0); ctx.quadraticCurveTo(w, 0, w, r);
+    ctx.lineTo(w, h - r); ctx.quadraticCurveTo(w, h, w - r, h);
+    ctx.lineTo(r, h); ctx.quadraticCurveTo(0, h, 0, h - r);
+    ctx.lineTo(0, r); ctx.quadraticCurveTo(0, 0, r, 0);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(12,16,22,0.82)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,122,47,0.55)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    // 文字
+    ctx.font = 'bold ' + fs + 'px "Microsoft YaHei","PingFang SC",sans-serif';
+    ctx.fillStyle = '#eef2f7';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, padX, h / 2 + 1);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    tex.anisotropy = 4;
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: tex, transparent: true, depthTest: false, depthWrite: false
+    }));
+    const k = 0.0052;
+    sp.scale.set(w * k, h * k, 1);
+    sp.renderOrder = 999;
+    sp.visible = false;
+    return sp;
+  }
+
+  const labelSeen = {};
+  let labelIdx = 0;
+  parts.forEach(function (p) {
+    const key = p.userData.part;
+    if (!INFO[key] || labelSeen[key]) return;   // 同类零件只标一个，避免重叠
+    labelSeen[key] = true;
+    const sp = makeLabel(INFO[key].name);
+    // 按序阶梯错开高度，减少标签互相压盖
+    sp.position.set(0, 1.0 + (labelIdx % 5) * 0.52, 0);
+    labelIdx++;
+    p.add(sp);
+    labels.push(sp);
+  });
+
+  /* ------------------------------ 5. 相机控制（自写轨道） ------------------------------ */
+  const orbit = {
+    theta: 1.15, phi: 1.22, radius: 13.6,
+    target: new THREE.Vector3(0, 0.95, 0),
+    minR: 6, maxR: 30
+  };
+
+  function applyCamera() {
+    const sp = Math.sin(orbit.phi), cp = Math.cos(orbit.phi);
+    camera.position.set(
+      orbit.target.x + orbit.radius * sp * Math.sin(orbit.theta),
+      orbit.target.y + orbit.radius * cp,
+      orbit.target.z + orbit.radius * sp * Math.cos(orbit.theta)
+    );
+    camera.lookAt(orbit.target);
+  }
+  applyCamera();
+
+  const el = renderer.domElement;
+  let dragging = false, lastX = 0, lastY = 0, moved = 0;
+  const pointers = new Map();
+  let pinchStart = 0, pinchR = orbit.radius;
+
+  el.addEventListener('pointerdown', function (e) {
+    el.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) { dragging = true; moved = 0; lastX = e.clientX; lastY = e.clientY; }
+    if (pointers.size === 2) {
+      const p = Array.from(pointers.values());
+      pinchStart = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+      pinchR = orbit.radius;
+      dragging = false;
+    }
+  });
+
+  el.addEventListener('pointermove', function (e) {
+    if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    if (pointers.size === 2) {
+      const p = Array.from(pointers.values());
+      const d = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+      if (pinchStart > 0) {
+        orbit.radius = Math.min(orbit.maxR, Math.max(orbit.minR, pinchR * (pinchStart / d)));
+        applyCamera();
+      }
+      return;
+    }
+
+    if (!dragging) return;
+    const dx = e.clientX - lastX, dy = e.clientY - lastY;
+    lastX = e.clientX; lastY = e.clientY;
+    moved += Math.abs(dx) + Math.abs(dy);
+    orbit.theta -= dx * 0.006;
+    orbit.phi = Math.min(Math.PI / 2 + 0.28, Math.max(0.18, orbit.phi - dy * 0.005));
+    applyCamera();
+  });
+
+  function endPointer(e) {
+    pointers.delete(e.pointerId);
+    if (pointers.size === 0) dragging = false;
+    if (pointers.size < 2) pinchStart = 0;
+  }
+  el.addEventListener('pointerup', endPointer);
+  el.addEventListener('pointercancel', endPointer);
+  el.addEventListener('pointerleave', endPointer);
+
+  el.addEventListener('wheel', function (e) {
+    e.preventDefault();
+    orbit.radius = Math.min(orbit.maxR, Math.max(orbit.minR, orbit.radius * (1 + Math.sign(e.deltaY) * 0.09)));
+    applyCamera();
+  }, { passive: false });
+
+  /* ------------------------------ 6. 拾取与高亮 ------------------------------ */
+  const raycaster = new THREE.Raycaster();
+  const pointerNDC = new THREE.Vector2();
+  let selected = null;
+  let hovered = null;
+
+  function clearHighlight(obj) {
+    if (!obj) return;
+    obj.traverse(function (o) {
+      if (o.isMesh && o.material && o.material.emissive) {
+        o.material.emissive.setHex(0x000000);
+        o.material.emissiveIntensity = 0;
+      }
+    });
+  }
+  function setHighlight(obj, color, intensity) {
+    if (!obj) return;
+    obj.traverse(function (o) {
+      if (o.isMesh && o.material && o.material.emissive) {
+        o.material.emissive.setHex(color);
+        o.material.emissiveIntensity = intensity;
+      }
+    });
+  }
+
+  function pick(evt) {
+    const r = el.getBoundingClientRect();
+    pointerNDC.x = ((evt.clientX - r.left) / r.width) * 2 - 1;
+    pointerNDC.y = -((evt.clientY - r.top) / r.height) * 2 + 1;
+    raycaster.setFromCamera(pointerNDC, camera);
+    const hits = raycaster.intersectObjects(clickable, true);
+    if (!hits.length) return null;
+    let o = hits[0].object;
+    while (o && !o.userData.part) o = o.parent;
+    return o || null;
+  }
+
+  const panel = document.getElementById('panel');
+  function showInfo(key) {
+    const d = INFO[key];
+    if (!d) return;
+    document.getElementById('pName').textContent = d.name;
+    document.getElementById('pTag').textContent = d.tag;
+    document.getElementById('pFunc').textContent = d.func;
+    document.getElementById('pMat').textContent = d.material;
+    panel.classList.add('show');
+  }
+
+  el.addEventListener('click', function (e) {
+    if (moved > 6) return; // 拖拽结束不算点击
+    const obj = pick(e);
+    if (selected) clearHighlight(selected);
+    if (obj) {
+      selected = obj;
+      setHighlight(obj, 0xff7a2f, 0.55);
+      showInfo(obj.userData.part);
+    } else {
+      selected = null;
+      panel.classList.remove('show');
+    }
+  });
+
+  el.addEventListener('pointermove', function (e) {
+    if (dragging || pointers.size > 1) return;
+    const obj = pick(e);
+    if (hovered && hovered !== obj) { if (hovered !== selected) clearHighlight(hovered); hovered = null; }
+    if (obj && obj !== selected) { hovered = obj; setHighlight(obj, 0x2f6dff, 0.28); el.style.cursor = 'pointer'; }
+    else el.style.cursor = 'grab';
+  });
+
+  /* ------------------------------ 7. 拆解动画 ------------------------------ */
+  let explodeTarget = 0, explodeNow = 0;
+  function applyExplode(t) {
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      if (p.userData.dynamic) continue; // 活塞/连杆由运动学驱动
+      const base = p.userData.basePos;
+      p.position.copy(base).addScaledVector(p.userData.explodeDir, t * p.userData.explodeDist);
+    }
+  }
+
+  /* ------------------------------ 8. 运动学 ------------------------------ */
+  let crankAngle = 0;
+
+  function updateLinkage(dt) {
+    crankAngle += CFG.spin * dt;
+
+    // 曲轴旋转
+    crank.rotation.x = crankAngle;
+    flywheel.rotation.x = crankAngle;
+    timing.rotation.x = crankAngle;
+
+    // 凸轮轴 = 曲轴转速一半（只转内层，保留外层 45° 倾斜）
+    cams.forEach(function (g) {
+      if (g.userData.spinner) g.userData.spinner.rotation.x = crankAngle * 0.5;
+    });
+
+    // 气门开闭：由同一相位驱动，简化成凸轮推程的正弦
+    for (let i = 0; i < valves.length; i++) {
+      const v = valves[i];
+      const lift = Math.max(0, Math.sin(crankAngle * 0.5 + v.userData.phase)) * 0.085;
+      v.position.copy(v.userData.base).addScaledVector(v.userData.axis, -lift);
+    }
+
+    // 活塞 + 连杆
+    for (let i = 0; i < rods.length; i++) {
+      const it = rods[i];
+      const ph = CFG.phase[it.j] * Math.PI / 180;
+      const a = crankAngle + ph;
+
+      // 曲柄销位置（YZ 平面）
+      const pin = new THREE.Vector3(it.x, CFG.crankR * Math.cos(a), CFG.crankR * Math.sin(a));
+      // 沿气缸轴的投影 → 活塞销距离
+      const proj = pin.y * it.u.y + pin.z * it.u.z;
+      const perp2 = Math.max(0, CFG.crankR * CFG.crankR - proj * proj);
+      const d = proj + Math.sqrt(Math.max(0, CFG.rodL * CFG.rodL - perp2));
+
+      const pistonPos = it.u.clone().multiplyScalar(d).setX(it.x);
+
+      // 拆解偏移
+      const ex = explodeNow;
+      if (ex > 0) pistonPos.addScaledVector(it.piston.userData.explodeDir, ex * it.piston.userData.explodeDist);
+
+      it.piston.position.copy(pistonPos);
+
+      // 连杆：从曲柄销指向活塞销
+      const pinWorld = pin.clone();
+      if (ex > 0) pinWorld.addScaledVector(it.rod.userData.explodeDir, ex * it.rod.userData.explodeDist);
+      const dir = pistonPos.clone().sub(pinWorld);
+      const len = dir.length() || 1;
+      dir.normalize();
+      it.rod.position.copy(pinWorld).addScaledVector(dir, len * 0.5);
+      it.rod.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      it.rod.scale.y = len / CFG.rodL;
+    }
+  }
+
+  /* ------------------------------ 9. 按钮 ------------------------------ */
+  let autoRotate = true;
+  const btnAuto = document.getElementById('btnAuto');
+  const btnExplode = document.getElementById('btnExplode');
+  const btnLabels = document.getElementById('btnLabels');
+  const btnReset = document.getElementById('btnReset');
+  const btnClose = document.getElementById('btnClose');
+
+  btnAuto.addEventListener('click', function () {
+    autoRotate = !autoRotate;
+    btnAuto.classList.toggle('on', autoRotate);
+  });
+
+  btnExplode.addEventListener('click', function () {
+    explodeTarget = explodeTarget > 0.5 ? 0 : 1;
+    btnExplode.classList.toggle('on', explodeTarget > 0.5);
+  });
+
+  let labelsOn = false;
+  btnLabels.addEventListener('click', function () {
+    labelsOn = !labelsOn;
+    btnLabels.classList.toggle('on', labelsOn);
+    for (let i = 0; i < labels.length; i++) labels[i].visible = labelsOn;
+  });
+
+  btnReset.addEventListener('click', function () {
+    orbit.theta = 1.15; orbit.phi = 1.22; orbit.radius = 13.6;
+    orbit.target.set(0, 0.95, 0);
+    applyCamera();
+  });
+
+  btnClose.addEventListener('click', function () {
+    panel.classList.remove('show');
+    if (selected) clearHighlight(selected);
+    selected = null;
+  });
+
+  /* ------------------------------ 10. 主循环 ------------------------------ */
+  const clock = new THREE.Clock();
+  let tPrev = 0;
+
+  function animate() {
+    requestAnimationFrame(animate);
+    const dt = Math.min(clock.getDelta(), 0.05);
+
+    if (autoRotate) {
+      orbit.theta += dt * 0.16;
+      applyCamera();
+    }
+
+    // 拆解缓动
+    const speed = 3.2 * dt;
+    if (Math.abs(explodeTarget - explodeNow) > 0.001) {
+      explodeNow += Math.sign(explodeTarget - explodeNow) * Math.min(speed, Math.abs(explodeTarget - explodeNow));
+      applyExplode(explodeNow);
+    }
+
+    updateLinkage(dt);
+    renderer.render(scene, camera);
+  }
+  animate();
+
+  /* ------------------------------ 11. 自适应 ------------------------------ */
+  window.addEventListener('resize', function () {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+
+})();
+</script>
+</body>
+</html>
