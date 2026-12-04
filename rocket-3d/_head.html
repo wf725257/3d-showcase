@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<meta name="theme-color" content="#03070e" />
+<title>NEXUS AERO · 液氧煤油发动机数字孪生</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 29 9.5v13L16 30 3 22.5v-13z' fill='none' stroke='%234fe3ff' stroke-width='1.4'/%3E%3Cpath d='M16 10v12M16 22l-3-4M16 22l3-4' stroke='%234fe3ff' stroke-width='1.2'/%3E%3C/svg%3E" />
+<style>
+  :root{
+    --bg:#03070e;
+    --cyan:#4fe3ff;
+    --cyan-soft:#a9f2ff;
+    --blue:#2f7cff;
+    --orange:#ff6a2b;
+    --orange-soft:#ffb27a;
+    --green:#3ff0a6;
+    --red:#ff4d5e;
+    --text:#d8ecf8;
+    --dim:#6f8ba3;
+    --faint:#3a566d;
+    --panel:rgba(7,17,29,.78);
+    --panel-strong:rgba(8,20,34,.94);
+    --line:rgba(94,205,255,.16);
+    --line-strong:rgba(94,205,255,.38);
+    --mono:"Cascadia Mono",Consolas,"Courier New",monospace;
+    --sans:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--text);font-family:var(--sans)}
+  body{user-select:none}
+  #app{position:fixed;inset:0;overflow:hidden}
+  #webgl{position:absolute;inset:0;display:block;width:100%;height:100%;outline:none;touch-action:none;cursor:grab}
+  #webgl:active{cursor:grabbing}
+
+  /* ============ 背景特效层 ============ */
+  #fxVig{position:fixed;inset:0;pointer-events:none;z-index:3;
+    background:
+      radial-gradient(ellipse at 50% 46%, rgba(0,0,0,0) 38%, rgba(2,5,10,.5) 82%, rgba(1,3,7,.88) 100%),
+      linear-gradient(180deg, rgba(3,8,16,.55) 0%, rgba(0,0,0,0) 16%, rgba(0,0,0,0) 78%, rgba(2,6,12,.72) 100%);
+    mix-blend-mode:normal}
+  #fxScan{position:fixed;inset:0;pointer-events:none;z-index:4;opacity:.16;
+    background:repeating-linear-gradient(0deg, rgba(120,220,255,.14) 0px, rgba(120,220,255,.14) 1px, transparent 1px, transparent 4px);
+    mask-image:linear-gradient(180deg, transparent 0%, #000 18%, #000 82%, transparent 100%)}
+  #fxNoise{position:fixed;inset:0;pointer-events:none;z-index:4;opacity:.035;
+    background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='140' height='140' filter='url(%23n)' opacity='.9'/></svg>")}
+
+  /* ============ 顶部状态栏 ============ */
+  #topbar{position:fixed;left:0;right:0;top:0;height:76px;z-index:20;display:flex;align-items:center;
+    padding:0 26px;gap:26px;pointer-events:none;
+    background:linear-gradient(180deg, rgba(3,9,17,.94) 0%, rgba(3,9,17,.68) 62%, rgba(3,9,17,0) 100%)}
+  #topbar::after{content:"";position:absolute;left:26px;right:26px;bottom:0;height:1px;
+    background:linear-gradient(90deg, rgba(79,227,255,.5), rgba(79,227,255,.08) 36%, rgba(79,227,255,0) 70%, rgba(255,106,43,.28) 100%)}
+  .brand{display:flex;align-items:center;gap:12px;min-width:236px;pointer-events:auto}
+  .brand .mark{width:38px;height:38px;color:var(--cyan);filter:drop-shadow(0 0 8px rgba(79,227,255,.55));flex:none}
+  .brand .mark svg{width:100%;height:100%;display:block}
+  .brand h1{margin:0;font-size:19px;letter-spacing:.2em;font-weight:700;line-height:1;color:#eaf9ff;
+    text-shadow:0 0 18px rgba(79,227,255,.28)}
+  .brand h1 span{font-weight:300;color:var(--cyan);margin-left:4px}
+  .brand p{margin:6px 0 0;font-size:10px;letter-spacing:.28em;color:var(--dim);font-weight:400}
+
+  .top-status{display:flex;align-items:center;gap:22px;flex:1;justify-content:center;min-width:0}
+  .sysstate{display:flex;align-items:center;gap:9px;padding:7px 14px 7px 12px;border:1px solid var(--line);
+    background:rgba(8,22,36,.6);font-size:12px;letter-spacing:.1em;color:var(--cyan-soft);white-space:nowrap;
+    clip-path:polygon(7px 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%,0 7px)}
+  .sysstate i{width:7px;height:7px;border-radius:50%;background:var(--green);box-shadow:0 0 9px var(--green);animation:pulse 2.2s infinite}
+  .sysstate.running i{background:var(--orange);box-shadow:0 0 9px var(--orange)}
+  .sysstate.hot i{background:var(--orange);box-shadow:0 0 10px var(--orange);animation:pulse 1s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+
+  .metrics{display:flex;align-items:stretch;gap:0;min-width:0}
+  .metric{padding:0 18px;border-left:1px solid rgba(94,205,255,.1);min-width:92px}
+  .metric label{display:block;font-size:9px;letter-spacing:.16em;color:var(--faint);margin-bottom:3px;white-space:nowrap}
+  .metric .val{display:flex;align-items:baseline;gap:3px;line-height:1}
+  .metric b{font-family:var(--mono);font-size:17px;font-weight:600;color:#e9fbff;letter-spacing:.02em;
+    font-variant-numeric:tabular-nums;text-shadow:0 0 12px rgba(79,227,255,.3)}
+  .metric em{font-style:normal;font-size:9px;color:var(--dim);letter-spacing:.06em}
+  .metric .bar{display:block;height:2px;margin-top:6px;background:rgba(94,205,255,.1);overflow:hidden;position:relative}
+  .metric .bar u{position:absolute;left:0;top:0;bottom:0;width:10%;background:linear-gradient(90deg,var(--blue),var(--cyan));
+    box-shadow:0 0 8px rgba(79,227,255,.6);transition:width .4s ease}
+  .metric.hot b{color:#ffd2b8;text-shadow:0 0 12px rgba(255,106,43,.4)}
+  .metric.hot .bar u{background:linear-gradient(90deg,#ff4d0a,#ffb15e);box-shadow:0 0 8px rgba(255,106,43,.6)}
+
+  .top-right{display:flex;align-items:center;gap:18px;min-width:200px;justify-content:flex-end;pointer-events:auto}
+  .clock{text-align:right;line-height:1}
+  .clock b{display:block;font-family:var(--mono);font-size:17px;letter-spacing:.08em;color:#dff6ff;font-weight:500}
+  .clock span{display:block;margin-top:5px;font-size:9px;letter-spacing:.2em;color:var(--faint)}
+  .net{display:flex;align-items:center;gap:6px;font-size:9px;letter-spacing:.16em;color:var(--green);
+    border:1px solid rgba(63,240,166,.25);padding:5px 8px;background:rgba(63,240,166,.05)}
+  .net i{width:5px;height:5px;border-radius:50%;background:var(--green);box-shadow:0 0 7px var(--green)}
+
+  /* ============ 面板通用 ============ */
+  .panel{position:fixed;z-index:12;background:
+      linear-gradient(158deg, rgba(11,28,46,.9) 0%, rgba(6,15,27,.82) 52%, rgba(4,11,20,.9) 100%);
+    border:1px solid var(--line);box-shadow:0 24px 70px rgba(0,0,0,.55), inset 0 1px 0 rgba(150,235,255,.06);
+    backdrop-filter:blur(14px) saturate(1.15);
+    clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)}
+  .panel::before{content:"";position:absolute;left:0;top:0;width:52px;height:1px;background:var(--cyan);opacity:.8;box-shadow:0 0 12px var(--cyan)}
+  .panel::after{content:"";position:absolute;right:0;bottom:0;width:42px;height:1px;background:var(--orange);opacity:.7}
+  .panel-head{padding:18px 18px 14px;border-bottom:1px solid rgba(94,205,255,.1);position:relative}
+  .eyebrow{font-family:var(--mono);font-size:9px;letter-spacing:.24em;color:var(--cyan);opacity:.75;margin-bottom:8px}
+  .panel-head h2{margin:0;font-size:15px;font-weight:600;letter-spacing:.14em;color:#e7f9ff}
+  .panel-head p{margin:7px 0 0;font-size:10.5px;line-height:1.6;color:var(--dim);letter-spacing:.04em}
+
+  /* ============ 左侧清单 ============ */
+  #leftPanel{left:20px;top:89px;width:282px;max-height:calc(100vh - 186px);display:flex;flex-direction:column}
+  .comp-list{padding:8px;overflow-y:auto;flex:1;scrollbar-width:thin;scrollbar-color:rgba(79,227,255,.25) transparent}
+  .comp-list::-webkit-scrollbar{width:4px}
+  .comp-list::-webkit-scrollbar-thumb{background:rgba(79,227,255,.22)}
+  .comp-item{position:relative;display:flex;align-items:center;gap:11px;width:100%;text-align:left;
+    background:transparent;border:1px solid transparent;color:var(--text);padding:9px 10px 9px 12px;margin:2px 0;
+    cursor:pointer;transition:background .2s,border-color .2s,transform .2s;font-family:var(--sans)}
+  .comp-item:hover{background:rgba(79,227,255,.06);border-color:rgba(79,227,255,.14)}
+  .comp-item .idx{font-family:var(--mono);font-size:9.5px;color:var(--faint);letter-spacing:.04em;width:15px;flex:none}
+  .comp-item .txt{flex:1;min-width:0}
+  .comp-item .txt b{display:block;font-size:12.5px;font-weight:500;letter-spacing:.05em;color:#cfe6f5;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transition:color .2s}
+  .comp-item .txt em{display:block;font-style:normal;font-family:var(--mono);font-size:8px;letter-spacing:.13em;
+    color:var(--faint);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .comp-item .dot{width:5px;height:5px;flex:none;background:rgba(120,160,190,.35);transition:.25s}
+  .comp-item .state{position:absolute;right:9px;top:9px;font-family:var(--mono);font-size:7.5px;letter-spacing:.1em;
+    color:var(--faint);opacity:0;transition:.2s}
+  .comp-item:hover .state{opacity:.65}
+  .comp-item.active{background:linear-gradient(90deg, rgba(79,227,255,.16), rgba(79,227,255,.03) 78%);
+    border-color:rgba(79,227,255,.34)}
+  .comp-item.active::before{content:"";position:absolute;left:0;top:6px;bottom:6px;width:2px;background:var(--cyan);
+    box-shadow:0 0 12px var(--cyan)}
+  .comp-item.active .txt b{color:#fff;text-shadow:0 0 14px rgba(79,227,255,.5)}
+  .comp-item.active .idx{color:var(--cyan)}
+  .comp-item.active .dot{background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
+  .comp-item.exploded .dot{background:var(--orange);box-shadow:0 0 10px var(--orange)}
+  .comp-item.exploded .state{opacity:1;color:var(--orange)}
+  .left-foot{padding:12px 16px 15px;border-top:1px solid rgba(94,205,255,.1)}
+  .lf-row{display:flex;justify-content:space-between;align-items:baseline;font-size:10px;color:var(--dim);
+    letter-spacing:.06em;margin:5px 0}
+  .lf-row b{font-family:var(--mono);font-size:11px;color:var(--cyan-soft);font-weight:500}
+  .lf-bar{height:2px;background:rgba(94,205,255,.1);margin-top:9px;overflow:hidden}
+  .lf-bar i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--blue),var(--cyan));
+    box-shadow:0 0 10px rgba(79,227,255,.7);transition:width .35s ease}
+
+  /* ============ 右侧信息 ============ */
+  #rightPanel{right:20px;top:89px;width:326px;max-height:calc(100vh - 186px);display:flex;flex-direction:column;overflow:hidden}
+  #rightPanel .panel-head{padding-bottom:14px}
+  .info-scroll{overflow-y:auto;flex:1;padding:16px 18px 4px;scrollbar-width:thin;scrollbar-color:rgba(79,227,255,.25) transparent}
+  .info-scroll::-webkit-scrollbar{width:4px}
+  .info-scroll::-webkit-scrollbar-thumb{background:rgba(79,227,255,.22)}
+  .info-en{font-family:var(--mono);font-size:9px;letter-spacing:.2em;color:var(--cyan);opacity:.8;
+    display:flex;align-items:center;gap:8px}
+  .info-en::after{content:"";height:1px;flex:1;background:linear-gradient(90deg,rgba(79,227,255,.4),transparent)}
+  .info-name{font-size:23px;font-weight:600;letter-spacing:.08em;margin:11px 0 4px;color:#f2fcff;
+    text-shadow:0 0 24px rgba(79,227,255,.22);line-height:1.2}
+  .info-tags{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 14px}
+  .chip{font-family:var(--mono);font-size:8px;letter-spacing:.12em;padding:4px 7px;border:1px solid rgba(79,227,255,.22);
+    color:var(--cyan-soft);background:rgba(79,227,255,.06);display:inline-flex;align-items:center;gap:5px}
+  .chip i{width:4px;height:4px;background:currentColor;border-radius:50%;box-shadow:0 0 6px currentColor}
+  .chip.orange{color:var(--orange-soft);border-color:rgba(255,106,43,.3);background:rgba(255,106,43,.07)}
+  .info-desc{font-size:11.5px;line-height:1.85;color:#a7c2d6;letter-spacing:.02em;margin:0 0 16px;
+    padding-left:10px;border-left:1px solid rgba(94,205,255,.22)}
+  .sec-title{font-family:var(--mono);font-size:9px;letter-spacing:.22em;color:var(--faint);margin:0 0 9px;
+    display:flex;align-items:center;gap:8px}
+  .sec-title::after{content:"";flex:1;height:1px;background:rgba(94,205,255,.1)}
+  .spec-list{border-top:1px solid rgba(94,205,255,.08);margin-bottom:16px}
+  .spec-row{display:flex;justify-content:space-between;gap:12px;padding:8px 2px;border-bottom:1px solid rgba(94,205,255,.07);
+    font-size:10.5px;align-items:baseline}
+  .spec-row span{color:var(--dim);letter-spacing:.05em;white-space:nowrap}
+  .spec-row b{font-family:var(--mono);font-size:10.5px;color:#dff8ff;font-weight:500;text-align:right;letter-spacing:.02em}
+  .spec-row b.hot{color:var(--orange-soft);text-shadow:0 0 10px rgba(255,106,43,.35)}
+  .info-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 16px}
+  .info-actions .btn{min-height:34px;font-size:10.5px;padding:0 6px}
+  .empty-block{padding:18px}
+  .empty-title{font-size:12px;letter-spacing:.08em;color:#bfe4f5;margin:0 0 6px}
+  .empty-desc{font-size:10.5px;line-height:1.8;color:var(--dim);margin:0 0 16px}
+  .overview-grid{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:rgba(94,205,255,.1);border:1px solid rgba(94,205,255,.1);margin:12px 0 18px}
+  .ov-cell{background:rgba(5,14,25,.9);padding:11px 10px}
+  .ov-cell label{display:block;font-size:9px;letter-spacing:.1em;color:var(--faint);margin-bottom:5px}
+  .ov-cell b{font-family:var(--mono);font-size:16px;font-weight:500;color:var(--cyan-soft);letter-spacing:.02em}
+  .ov-cell b em{font-style:normal;font-size:9px;color:var(--dim);margin-left:2px}
+  .right-foot{padding:10px 16px 14px;border-top:1px solid rgba(94,205,255,.1);margin-top:auto}
+  .status-line{display:flex;justify-content:space-between;font-size:9.5px;color:var(--dim);letter-spacing:.06em;margin:4px 0}
+  .status-line b{font-family:var(--mono);color:var(--cyan-soft);font-weight:500}
+  .status-line b.warn{color:var(--orange-soft)}
+
+  /* ============ 底部操作区 ============ */
+  #bottombar{position:fixed;left:0;right:0;bottom:0;height:86px;z-index:20;display:flex;align-items:center;
+    justify-content:center;gap:18px;padding:0 24px 8px;pointer-events:none;
+    background:linear-gradient(0deg, rgba(3,9,17,.95) 0%, rgba(3,9,17,.7) 55%, rgba(3,9,17,0) 100%)}
+  #bottombar::before{content:"";position:absolute;left:22%;right:22%;bottom:0;height:1px;
+    background:linear-gradient(90deg,transparent,rgba(79,227,255,.35),rgba(79,227,255,.1),rgba(255,106,43,.3),transparent)}
+  .actions{display:flex;align-items:center;gap:8px;pointer-events:auto;flex-wrap:wrap;justify-content:center}
+  .btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;
+    padding:0 16px;background:rgba(9,24,40,.8);border:1px solid rgba(94,205,255,.24);color:#cfe9f7;
+    font-family:var(--sans);font-size:11px;letter-spacing:.1em;cursor:pointer;transition:.18s;
+    clip-path:polygon(7px 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%,0 7px);white-space:nowrap}
+  .btn svg{width:13px;height:13px;flex:none;opacity:.85}
+  .btn:hover{background:rgba(79,227,255,.14);border-color:rgba(79,227,255,.55);color:#fff;box-shadow:0 0 22px rgba(79,227,255,.18)}
+  .btn:active{transform:translateY(1px)}
+  .btn.primary{color:#04141f;background:linear-gradient(120deg,#8ef1ff,#38c9ff 55%,#2c8cff);border-color:transparent;
+    font-weight:700;box-shadow:0 0 26px rgba(79,227,255,.28)}
+  .btn.primary:hover{background:linear-gradient(120deg,#b4f6ff,#5ed8ff 55%,#4a9dff);box-shadow:0 0 36px rgba(79,227,255,.5)}
+  .btn.primary[disabled]{background:rgba(30,52,68,.9);color:#6d8798;box-shadow:none;cursor:not-allowed;border-color:rgba(94,205,255,.12)}
+  .btn.danger{border-color:rgba(255,77,94,.32);color:#ffc3c9;background:rgba(255,77,94,.06)}
+  .btn.danger:hover{background:rgba(255,77,94,.16);border-color:rgba(255,77,94,.7);box-shadow:0 0 22px rgba(255,77,94,.2)}
+  .btn.ghost{background:transparent;border-color:rgba(94,205,255,.12);color:#93b2c6}
+  .btn.center-hint{font-size:8.5px;color:var(--faint);letter-spacing:.08em;padding:0 8px}
+  .btn[disabled]{opacity:.5;cursor:not-allowed}
+  .bottom-hint{position:absolute;left:24px;bottom:16px;font-size:9px;letter-spacing:.1em;color:var(--faint);
+    line-height:2;pointer-events:none;display:flex;align-items:center;gap:7px}
+  .bottom-hint kbd{font-family:var(--mono);font-size:8px;border:1px solid rgba(94,205,255,.18);padding:1px 4px;color:var(--dim)}
+  .seq-progress{position:absolute;right:24px;bottom:17px;width:216px;pointer-events:none}
+  .seq-progress .sp-top{display:flex;justify-content:space-between;font-family:var(--mono);font-size:8px;
+    letter-spacing:.1em;color:var(--faint);margin-bottom:6px}
+  .seq-progress .sp-top b{color:var(--cyan-soft);font-weight:500}
+  .sp-track{height:2px;background:rgba(94,205,255,.1);overflow:hidden}
+  .sp-track i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--cyan),var(--orange));box-shadow:0 0 10px rgba(255,106,43,.5);transition:width .2s linear}
+  .sp-phase{margin-top:6px;text-align:right;font-size:9px;letter-spacing:.14em;color:var(--orange-soft);opacity:0;transition:opacity .3s}
+  .sp-phase.on{opacity:1}
+
+  /* ============ 3D 标签与连线 ============ */
+  #linklayer{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:7;overflow:visible}
+  #taglayer{position:fixed;inset:0;pointer-events:none;z-index:8;overflow:hidden}
+  .tag{position:absolute;left:0;top:0;pointer-events:auto;cursor:pointer;display:none;flex-direction:column;
+    gap:2px;padding:6px 11px 6px 12px;background:rgba(3,13,23,.86);border:1px solid rgba(79,227,255,.34);
+    border-left:2px solid var(--cyan);backdrop-filter:blur(5px);white-space:nowrap;
+    box-shadow:0 6px 26px rgba(0,0,0,.4), inset 0 0 24px rgba(79,227,255,.045);
+    transform:translate3d(-9999px,-9999px,0);will-change:transform;
+    clip-path:polygon(5px 0,100% 0,100% calc(100% - 5px),calc(100% - 5px) 100%,0 100%,0 5px)}
+  .tag.hot{border-color:rgba(255,106,43,.5);border-left-color:var(--orange);
+    box-shadow:0 6px 26px rgba(0,0,0,.4), inset 0 0 24px rgba(255,106,43,.06)}
+  .tag b{font-size:11px;font-weight:600;letter-spacing:.06em;color:#e9fbff;font-family:var(--sans)}
+  .tag span{font-family:var(--mono);font-size:7.5px;letter-spacing:.14em;color:var(--dim)}
+  .tag .tagNo{position:absolute;right:5px;top:4px;font-family:var(--mono);font-size:6.5px;color:var(--faint);letter-spacing:0}
+  .tag.hot b{color:#ffe3d2}
+  .tag:hover{background:rgba(10,30,48,.94)}
+  #hoverTip{position:fixed;left:0;top:0;z-index:30;pointer-events:none;display:none;padding:5px 9px;
+    background:rgba(3,12,22,.92);border:1px solid rgba(79,227,255,.3);font-size:10px;letter-spacing:.08em;
+    color:var(--cyan-soft);transform:translate3d(-9999px,-9999px,0);white-space:nowrap;font-family:var(--sans)}
+
+  /* ============ 启动遮罩 ============ */
+  #boot{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;flex-direction:column;
+    background:radial-gradient(ellipse at 50% 45%, #081725 0%, #03070e 58%, #010306 100%);
+    transition:opacity 1s ease, visibility 1s;gap:0}
+  #boot.gone{opacity:0;visibility:hidden}
+  .boot-mark{width:74px;height:74px;color:var(--cyan);filter:drop-shadow(0 0 22px rgba(79,227,255,.55));animation:bootPulse 2.4s ease-in-out infinite}
+  .boot-mark svg{width:100%;height:100%}
+  @keyframes bootPulse{0%,100%{transform:scale(1);opacity:.85}50%{transform:scale(1.06);opacity:1}}
+  .boot-title{font-size:22px;letter-spacing:.42em;margin-top:24px;color:#eafaff;font-weight:300}
+  .boot-title b{font-weight:700;color:var(--cyan)}
+  .boot-sub{font-family:var(--mono);font-size:9px;letter-spacing:.3em;color:var(--faint);margin-top:12px}
+  .boot-track{width:280px;height:2px;background:rgba(79,227,255,.12);margin-top:34px;overflow:hidden}
+  .boot-track i{display:block;height:100%;width:0%;background:linear-gradient(90deg,var(--blue),var(--cyan));
+    box-shadow:0 0 12px rgba(79,227,255,.8);transition:width .4s ease}
+  .boot-status{font-family:var(--mono);font-size:9px;letter-spacing:.16em;color:var(--dim);margin-top:12px;min-height:14px}
+  #bootHint{display:none;margin-top:18px;max-width:440px;text-align:center;font-size:11px;line-height:1.9;color:#ffb9a4}
+  #bootHint.show{display:block}
+  #bootHint .hint-actions{display:flex;gap:10px;justify-content:center;margin-top:14px;flex-wrap:wrap}
+  #bootHint .hint-actions a{text-decoration:none;font-size:10.5px;min-height:32px;padding:0 12px}
+  #bootHint em{font-style:normal;color:var(--cyan);font-family:var(--mono);letter-spacing:.06em}
+
+  /* ============ Toast ============ */
+  #toast{position:fixed;left:50%;top:92px;transform:translate(-50%,-14px);z-index:60;display:flex;
+    flex-direction:column;gap:8px;align-items:center;pointer-events:none}
+  .toast{display:flex;align-items:center;gap:9px;padding:8px 16px;background:rgba(4,15,26,.94);
+    border:1px solid rgba(79,227,255,.32);border-left:2px solid var(--cyan);font-size:11px;letter-spacing:.08em;
+    color:#dff6ff;box-shadow:0 10px 32px rgba(0,0,0,.5);animation:toastIn .3s ease;
+    clip-path:polygon(6px 0,100% 0,100% calc(100% - 6px),calc(100% - 6px) 100%,0 100%,0 6px)}
+  .toast.warn{border-color:rgba(255,106,43,.4);border-left-color:var(--orange);color:#ffe0d1}
+  .toast i{width:5px;height:5px;background:currentColor;border-radius:50%;box-shadow:0 0 8px currentColor}
+  .toast.out{animation:toastOut .35s ease forwards}
+  @keyframes toastIn{from{opacity:0;transform:translateY(-10px)}to{opacity:1;transform:none}}
+  @keyframes toastOut{to{opacity:0;transform:translateY(-10px)}}
+
+  /* ============ 响应式 ============ */
+  @media (max-width:1280px){
+    #topbar{padding:0 16px;gap:14px}
+    .brand{min-width:200px}
+    .metric{padding:0 11px;min-width:76px}
+    #leftPanel{left:12px;width:252px}
+    #rightPanel{right:12px;width:300px}
+    .bottom-hint{display:none}
+  }
+  @media (max-width:1024px){
+    .top-status{gap:12px}
+    .metric:nth-child(4){display:none}
+    #leftPanel{width:226px}
+    #rightPanel{width:274px}
+    .info-name{font-size:19px}
+    .seq-progress{width:150px}
+  }
+  @media (max-width:820px){
+    #topbar{height:62px}
+    .brand p{display:none}
+    .brand h1{font-size:15px}
+    .brand .mark{width:30px;height:30px}
+    .metrics{display:none}
+    .net{display:none}
+    .top-right{min-width:auto}
+    #leftPanel{left:8px;top:70px;width:176px;max-height:42vh}
+    .panel-head{padding:11px 11px 9px}
+    .panel-head p{display:none}
+    .panel-head h2{font-size:12px}
+    .eyebrow{font-size:7.5px;margin-bottom:5px}
+    .comp-item{padding:7px 6px 7px 8px}
+    .comp-item .txt b{font-size:11px}
+    .comp-item .txt em{display:none}
+    .comp-item .idx{width:13px;font-size:8px}
+    .left-foot{display:none}
+    #rightPanel{right:8px;top:70px;width:210px;max-height:50vh}
+    .info-name{font-size:16px}
+    .info-desc{font-size:10px;line-height:1.7}
+    .spec-row{font-size:9px;padding:6px 0}
+    .spec-row b{font-size:9px}
+    .info-actions{grid-template-columns:1fr}
+    #bottombar{height:72px;padding:0 8px 6px;gap:8px}
+    .btn{min-height:34px;padding:0 10px;font-size:9.5px;letter-spacing:.04em;gap:4px}
+    .btn svg{width:11px;height:11px}
+    .actions{gap:5px}
+    .seq-progress{display:none}
+    #topbar .sysstate{font-size:10px;padding:5px 9px}
+    .clock b{font-size:13px}
+    .clock span{font-size:7px}
+    .tag{transform-origin:left top;padding:4px 8px}
+    .tag b{font-size:9px}
+    .tag span{font-size:6.5px}
+  }
+  @media (max-height:720px){
+    #leftPanel{top:78px;max-height:calc(100vh - 158px)}
+    #rightPanel{top:78px;max-height:calc(100vh - 158px)}
+    .panel-head{padding:12px 14px 10px}
+    .panel-head p{display:none}
+    .comp-list{padding:6px}
+    .comp-item{padding:6px 8px}
+    .info-scroll{padding:12px 14px 2px}
+    .info-name{font-size:18px;margin:7px 0 2px}
+    .info-tags{margin:6px 0 9px}
+    .info-desc{margin-bottom:10px;line-height:1.65}
+    .spec-row{padding:6px 2px}
+    .left-foot{padding:8px 14px 11px}
+    .lf-row{margin:3px 0}
+    #bottombar{height:74px}
+  }
+  .loading .comp-item{opacity:0}
+</style>
+<style>
+  :root { --amber:#ffb35c; --ice:#8cecff; }
+  .metric b { font-size:16px; }
+  #topbar .sysstate.hot i { background: var(--amber); box-shadow:0 0 10px var(--amber); }
+  .btn.primary { background:linear-gradient(120deg,#a8f4ff,#43cfff 55%,#2b8dff); }
+  .tag.hot { border-color:rgba(255,179,92,.55); border-left-color:var(--amber); }
+  .legend { display:flex; gap:12px; align-items:center; margin-top:10px; }
+  .legend span { display:flex; align-items:center; gap:5px; font-size:9px; letter-spacing:.08em; color:var(--dim); }
+  .legend i { width:16px; height:3px; display:inline-block; border-radius:2px; }
+  .legend .lox { background:linear-gradient(90deg,#4fc8ff,#bdf6ff); box-shadow:0 0 8px rgba(79,200,255,.7); }
+  .legend .kero { background:linear-gradient(90deg,#ff9a3c,#ffd9a0); box-shadow:0 0 8px rgba(255,154,60,.7); }
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="webgl"></canvas>
+  <svg id="linklayer"></svg>
+  <div id="taglayer"></div>
+  <div id="fxVig"></div>
+  <div id="fxScan"></div>
+  <div id="fxNoise"></div>
+  <div id="hoverTip"></div>
+
+  <header id="topbar">
+    <div class="brand">
+      <div class="mark">
+        <svg viewBox="0 0 40 40" fill="none">
+          <path d="M20 2.5 35.5 11.4v17.2L20 37.5 4.5 28.6V11.4z" stroke="currentColor" stroke-width="1.4"/>
+          <path d="M20 8.5 30.2 14.4v11.2L20 31.5 9.8 25.6V14.4z" stroke="currentColor" stroke-width=".9" opacity=".55"/>
+          <path d="M20 13v12M20 25l-3.2-4.2M20 25l3.2-4.2" stroke="currentColor" stroke-width="1.1"/>
+          <circle cx="20" cy="20" r="1.6" fill="currentColor"/>
+        </svg>
+      </div>
+      <div class="brand-txt">
+        <h1>NEXUS<span>AERO</span></h1>
+        <p>液氧煤油发动机 · 试车数字孪生</p>
+      </div>
+    </div>
+
+    <div class="top-status">
+      <div class="sysstate" id="sysState"><i></i><span>发动机待机</span></div>
+      <div class="metrics">
+        <div class="metric" id="metricChamber">
+          <label>燃烧室压力</label>
+          <div class="val"><b id="mChamber">0.00</b><em>MPa</em></div>
+          <i class="bar"><u id="bChamber" style="width:0%"></u></i>
+        </div>
+        <div class="metric" id="metricRpm">
+          <label>涡轮泵转速</label>
+          <div class="val"><b id="mRpm">0</b><em>rpm</em></div>
+          <i class="bar"><u id="bRpm" style="width:0%"></u></i>
+        </div>
+        <div class="metric" id="metricThrust">
+          <label>发动机推力</label>
+          <div class="val"><b id="mThrust">0</b><em>kN</em></div>
+          <i class="bar"><u id="bThrust" style="width:0%"></u></i>
+        </div>
+        <div class="metric" id="metricFlow">
+          <label>液氧流量</label>
+          <div class="val"><b id="mFlow">0.0</b><em>kg/s</em></div>
+          <i class="bar"><u id="bFlow" style="width:0%"></u></i>
+        </div>
+      </div>
+    </div>
+
+    <div class="top-right">
+      <div class="clock"><b id="clock">--:--:--</b><span>UTC +08:00</span></div>
+      <div class="net"><i></i>LINK 01</div>
+    </div>
+  </header>
+
+  <aside id="leftPanel" class="panel">
+    <div class="panel-head">
+      <div class="eyebrow">ENGINE MODULES / 01</div>
+      <h2>发动机组件清单</h2>
+      <p>点击组件定位 · 再点 3D 部件可拆解 / 收拢</p>
+    </div>
+    <div class="comp-list" id="compList"></div>
+    <div class="left-foot">
+      <div class="lf-row"><span>组件总数</span><b>09</b></div>
+      <div class="lf-row"><span>在线模块</span><b id="onlineCount">09</b></div>
+      <div class="lf-row"><span>拆解进度</span><b id="explodePct">0 %</b></div>
+      <div class="lf-bar"><i id="explodeBar"></i></div>
+    </div>
+  </aside>
+
+  <aside id="rightPanel" class="panel">
+    <div class="panel-head">
+      <div class="eyebrow">SPECIFICATION / LIVE</div>
+      <h2 id="infoTitle">发动机总览</h2>
+    </div>
+    <div class="info-scroll" id="emptyInfo">
+      <div class="info-en">LIQUID ROCKET ENGINE</div>
+      <div class="info-name" style="font-size:20px">«PROMETHEUS» 液氧煤油发动机</div>
+      <div class="info-tags">
+        <span class="chip"><i></i>数字孪生在线</span>
+        <span class="chip"><i></i>9 组组件</span>
+      </div>
+      <p class="info-desc">高压补燃循环液氧煤油发动机。液氧与煤油经涡轮泵增压后进入喷注器，在燃烧室中混合燃烧，高温燃气经再生冷却喷管高速排出产生推力。</p>
+      <div class="sec-title">ENGINE DATA</div>
+      <div class="overview-grid">
+        <div class="ov-cell"><label>海平面推力</label><b>1 200<em>kN</em></b></div>
+        <div class="ov-cell"><label>燃烧室压力</label><b>18.0<em>MPa</em></b></div>
+        <div class="ov-cell"><label>海平面比冲</label><b>300<em>s</em></b></div>
+        <div class="ov-cell"><label>混合比</label><b>2.60<em>O/F</em></b></div>
+      </div>
+      <div class="sec-title">PROPELLANT LEGEND</div>
+      <div class="legend">
+        <span><i class="lox"></i>液氧 LOX</span>
+        <span><i class="kero"></i>煤油 RP-1</span>
+      </div>
+      <div class="sec-title" style="margin-top:16px">OPERATION GUIDE</div>
+      <p class="empty-desc">
+        ① 鼠标左键拖拽旋转，滚轮缩放，右键平移。<br>
+        ② 点击 3D 部件：选中并分层拆解，查看内部结构。<br>
+        ③ 左侧清单：定位组件与查看技术参数。<br>
+        ④ 底部「点火试车」：预冷 → 涡轮泵 → 主阀 → 喷注器 → 点火 → 主级。
+      </p>
+    </div>
+    <div class="info-scroll" id="compInfo" hidden>
+      <div class="info-en" id="infoEn">THRUST CHAMBER</div>
+      <div class="info-name" id="infoName">推力室</div>
+      <div class="info-tags" id="infoTags"></div>
+      <p class="info-desc" id="infoDesc"></p>
+      <div class="sec-title">TECHNICAL PARAMETERS</div>
+      <div class="spec-list" id="infoSpecs"></div>
+      <div class="info-actions">
+        <button class="btn" id="btnToggleOne">拆解此部件</button>
+        <button class="btn ghost" id="btnFocusOne">聚焦视角</button>
+      </div>
+    </div>
+    <div class="right-foot">
+      <div class="status-line"><span>结构状态</span><b id="stStruct">完整装配</b></div>
+      <div class="status-line"><span>试车批次</span><b id="stBatch">TR-2026-1204</b></div>
+      <div class="status-line"><span>数据链路</span><b class="warn" id="stLink">JSDELIVR</b></div>
+    </div>
+  </aside>
+
+  <footer id="bottombar">
+    <div class="bottom-hint">
+      <span>拖拽旋转</span><kbd>LMB</kbd><span>缩放</span><kbd>WHEEL</kbd><span>平移</span><kbd>RMB</kbd>
+    </div>
+    <div class="actions">
+      <button class="btn primary" id="btnIgnite">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2c1 4-4 6-4 11a4 4 0 0 0 8 0c0-2-1-3-1-5 3 2 4 5 4 8a7 7 0 1 1-14 0c0-6 5-8 7-14z"/></svg>
+        点火试车
+      </button>
+      <button class="btn danger" id="btnStop">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="6" y="6" width="12" height="12"/></svg>
+        紧急关机
+      </button>
+      <button class="btn" id="btnExplodeAll">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 3v6M12 15v6M3 12h6M15 12h6M5.6 5.6l4.2 4.2M14.2 14.2l4.2 4.2M18.4 5.6l-4.2 4.2M9.8 14.2l-4.2 4.2"/></svg>
+        全部拆解
+      </button>
+      <button class="btn" id="btnAssemble">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><rect x="9" y="9" width="6" height="6"/></svg>
+        重新组装
+      </button>
+      <button class="btn ghost" id="btnResetView">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 11a9 9 0 1 1 2.6 6.4M3 4v7h7"/></svg>
+        视角复位
+      </button>
+    </div>
+    <div class="seq-progress">
+      <div class="sp-top"><span>TEST SEQUENCE</span><b id="seqPct">STANDBY</b></div>
+      <div class="sp-track"><i id="seqBar"></i></div>
+      <div class="sp-phase" id="seqPhase">待机</div>
+    </div>
+  </footer>
+
+  <div id="boot">
+    <div class="boot-mark">
+      <svg viewBox="0 0 40 40" fill="none">
+        <path d="M20 2.5 35.5 11.4v17.2L20 37.5 4.5 28.6V11.4z" stroke="currentColor" stroke-width="1.2"/>
+        <path d="M20 8.5 30.2 14.4v11.2L20 31.5 9.8 25.6V14.4z" stroke="currentColor" stroke-width=".8" opacity=".5"/>
+        <path d="M20 13v12M20 25l-3.2-4.2M20 25l3.2-4.2" stroke="currentColor" stroke-width=".9"/>
+        <circle cx="20" cy="20" r="1.4" fill="currentColor"/>
+      </svg>
+    </div>
+    <div class="boot-title">NEXUS <b>AERO</b></div>
+    <div class="boot-sub">LIQUID OXYGEN · KEROSENE ROCKET ENGINE</div>
+    <div class="boot-track"><i id="bootBar"></i></div>
+    <div class="boot-status" id="bootStatus">正在建立试车台数字孪生链路…</div>
+    <div id="bootHint">
+      Three.js 资源加载超时。可能是 CDN 节点网络受限，可尝试切换备用节点。
+      <div class="hint-actions">
+        <a class="btn" href="?cdn=unpkg">切换节点 UNPKG</a>
+        <a class="btn" href="?cdn=jsdelivr">重试 JSDELIVR</a>
+      </div>
+      <div style="margin-top:10px">当前节点：<em id="cdnMode">JSDELIVR</em></div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+</div>
+
+<script>
+  (function () {
+    var q = new URLSearchParams(location.search);
+    var mode = q.get('cdn') === 'unpkg' ? 'unpkg' : 'jsdelivr';
+    var base = mode === 'unpkg'
+      ? 'https://unpkg.com/three@0.160.0/'
+      : 'https://cdn.jsdelivr.net/npm/three@0.160.0/';
+    var map = { imports: { 'three': base + 'build/three.module.js', 'three/addons/': base + 'examples/jsm/' } };
+    document.write('<script type="importmap">' + JSON.stringify(map) + '<\/script>');
+    window.__CDN_MODE__ = mode;
+    window.addEventListener('DOMContentLoaded', function () {
+      var el = document.getElementById('cdnMode');
+      if (el) el.textContent = mode.toUpperCase();
+    });
+  })();
+</script>
+<script>
+  window.__BOOT_FAIL = setTimeout(function () {
+    document.getElementById('bootStatus').textContent = '资源加载失败';
+    var hint = document.getElementById('bootHint');
+    if (hint) hint.classList.add('show');
+    var mode = document.getElementById('cdnMode');
+    if (mode) mode.textContent = (window.__CDN_MODE__ || 'jsdelivr').toUpperCase();
+  }, 18000);
+</script>
+<script type="module">

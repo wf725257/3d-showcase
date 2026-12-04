@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>3D Mechanical Showcase · 程序化建模作品集</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  :root{
+    --bg:#070b12; --panel:rgba(15,23,42,.55); --line:rgba(96,165,250,.18);
+    --text:#e2e8f0; --dim:#7c8da6; --accent:#38bdf8; --accent2:#22d3ee;
+  }
+  body{
+    font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+    background:var(--bg); color:var(--text); min-height:100vh;
+    background-image:
+      radial-gradient(circle at 20% 0%, rgba(56,189,248,.10), transparent 45%),
+      radial-gradient(circle at 85% 15%, rgba(34,211,238,.08), transparent 40%),
+      linear-gradient(rgba(96,165,250,.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(96,165,250,.045) 1px, transparent 1px);
+    background-size:auto,auto,52px 52px,52px 52px;
+    padding:56px 32px 80px;
+  }
+  header{max-width:1180px;margin:0 auto 46px}
+  .eyebrow{font-size:12px;letter-spacing:.32em;color:var(--accent);text-transform:uppercase;margin-bottom:14px}
+  h1{font-size:clamp(28px,4vw,46px);font-weight:800;letter-spacing:-.02em;line-height:1.15;
+     background:linear-gradient(100deg,#f8fafc 10%,var(--accent) 60%,var(--accent2) 95%);
+     -webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{margin-top:16px;color:var(--dim);font-size:15px;line-height:1.9;max-width:760px}
+  .sub b{color:#cbd5e1;font-weight:600}
+  .meta{margin-top:26px;display:flex;flex-wrap:wrap;gap:10px}
+  .chip{font-size:12px;padding:6px 13px;border-radius:999px;border:1px solid var(--line);
+        color:#93c5fd;background:rgba(56,189,248,.06);letter-spacing:.02em}
+  main{max-width:1180px;margin:0 auto;display:grid;gap:18px;
+       grid-template-columns:repeat(auto-fill,minmax(320px,1fr))}
+  a.card{
+    position:relative;display:block;text-decoration:none;color:inherit;
+    background:var(--panel);border:1px solid var(--line);border-radius:16px;
+    padding:24px 24px 22px;overflow:hidden;
+    backdrop-filter:blur(10px);
+    transition:transform .28s cubic-bezier(.2,.7,.3,1),border-color .28s,box-shadow .28s;
+  }
+  a.card::before{
+    content:"";position:absolute;inset:0;opacity:0;transition:opacity .3s;
+    background:radial-gradient(600px circle at var(--mx,50%) var(--my,0%),rgba(56,189,248,.13),transparent 42%);
+  }
+  a.card:hover{transform:translateY(-4px);border-color:rgba(56,189,248,.5);
+               box-shadow:0 18px 48px -18px rgba(56,189,248,.42)}
+  a.card:hover::before{opacity:1}
+  .idx{font-size:11px;letter-spacing:.22em;color:#475569;margin-bottom:14px}
+  .card h2{font-size:19px;font-weight:700;letter-spacing:-.01em;margin-bottom:8px;color:#f1f5f9}
+  .card p{font-size:13px;line-height:1.75;color:var(--dim);min-height:44px}
+  .tags{margin-top:16px;display:flex;flex-wrap:wrap;gap:7px}
+  .tag{font-size:11px;padding:4px 9px;border-radius:6px;background:rgba(148,163,184,.10);
+       color:#94a3b8;border:1px solid rgba(148,163,184,.14)}
+  .go{margin-top:18px;font-size:12.5px;color:var(--accent);display:flex;align-items:center;gap:6px}
+  .go span{transition:transform .28s}
+  a.card:hover .go span{transform:translateX(5px)}
+  footer{max-width:1180px;margin:64px auto 0;padding-top:26px;border-top:1px solid var(--line);
+         color:#4b5c72;font-size:12.5px;line-height:2}
+  footer b{color:#7c8da6;font-weight:600}
+  @media(max-width:640px){body{padding:36px 18px 56px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="eyebrow">Procedural 3D · No External Assets</div>
+  <h1>3D Mechanical Showcase</h1>
+  <p class="sub">
+    全部几何体由 <b>Three.js</b> 代码程序化拼装，<b>不加载任何外部模型、贴图或字体</b>。
+    每页都是单文件应用：拖拽旋转、滚轮缩放、点击拾取、爆炸拆解、参数面板。
+  </p>
+  <div class="meta">
+    <span class="chip">Three.js r150 / r160</span>
+    <span class="chip">纯 HTML + CSS + JS</span>
+    <span class="chip">零构建工具</span>
+    <span class="chip">Bloom / OutlinePass 后处理</span>
+    <span class="chip">程序化材质与 shader</span>
+  </div>
+</header>
+
+<main>
+  <a class="card" href="steel-plant-3d.html">
+    <div class="idx">WORK / 01</div>
+    <h2>钢厂数字孪生控制台</h2>
+    <p>高炉 · 转炉 · 连铸全流程三维场景，9 个组件分层爆炸拆解，钢水以 shader 流动呈现。</p>
+    <div class="tags"><span class="tag">数字孪生</span><span class="tag">全流程</span><span class="tag">Bloom</span></div>
+    <div class="go">进入场景 <span>→</span></div>
+  </a>
+
+  <a class="card" href="rocket-3d/index.html">
+    <div class="idx">WORK / 02</div>
+    <h2>液体火箭发动机 · 试车台</h2>
+    <p>液氧煤油发动机九大组件，试车时序演示：预冷 → 点火 → 主级 → 关机，双色推进剂流动。</p>
+    <div class="tags"><span class="tag">航天</span><span class="tag">试车时序</span><span class="tag">尾焰 shader</span></div>
+    <div class="go">进入场景 <span>→</span></div>
+  </a>
+
+  <a class="card" href="ea839.html">
+    <div class="idx">WORK / 03</div>
+    <h2>Porsche EA839 3.0T V6</h2>
+    <p>Hot-V 单涡轮布局、水冷中冷器、24 气门、双平衡轴，曲柄滑块运动学实时解算。</p>
+    <div class="tags"><span class="tag">V6</span><span class="tag">Hot-V</span><span class="tag">运动学</span></div>
+    <div class="go">进入场景 <span>→</span></div>
+  </a>
+
+  <a class="card" href="v8-pro.html">
+    <div class="idx">WORK / 04</div>
+    <h2>V8 发动机 · 工业 UI 版</h2>
+    <p>90° V 型八缸、双涡轮、辅助皮带轮系；参数横幅 + 动力总成清单逐项拆解 + 性能曲线。</p>
+    <div class="tags"><span class="tag">V8</span><span class="tag">双涡轮</span><span class="tag">性能曲线</span></div>
+    <div class="go">进入场景 <span>→</span></div>
+  </a>
+
+  <a class="card" href="v8-hi.html">
+    <div class="idx">WORK / 05</div>
+    <h2>V8 发动机 · 结构精修版</h2>
+    <p>工字截面连杆、三道活塞环、半圆平衡块曲轴、椭圆凸轮、16 气门，结构细节拉满。</p>
+    <div class="tags"><span class="tag">结构精修</span><span class="tag">凸轮轴</span><span class="tag">气门组</span></div>
+    <div class="go">进入场景 <span>→</span></div>
+  </a>
+
+  <a class="card" href="v8-engine.html">
+    <div class="idx">WORK / 06</div>
+    <h2>V8 发动机 · 第一版</h2>
+    <p>项目起点：曲柄滑块机构、点火顺序 1-8-4-3-6-5-7-2、基础拆解与部件信息。</p>
+    <div class="tags"><span class="tag">起点</span><span class="tag">运动机构</span><span class="tag">点火顺序</span></div>
+    <div class="go">进入场景 <span>→</span></div>
+  </a>
+</main>
+
+<footer>
+  <b>技术要点</b> · 几何全部由代码生成（Box / Cylinder / Torus / Extrude / Lathe）·
+  材质为 PBR <code>MeshStandardMaterial</code> + Canvas 生成 equirect 环境贴图 ·
+  后处理 EffectComposer（UnrealBloomPass / OutlinePass）·
+  CDN 默认 jsDelivr，地址加 <code>?cdn=unpkg</code> 可切备用节点<br>
+  <b>AI-assisted</b> · built with Three.js · MIT License
+</footer>
+
+<script>
+  document.querySelectorAll('a.card').forEach(function(card){
+    card.addEventListener('pointermove', function(e){
+      var r = card.getBoundingClientRect();
+      card.style.setProperty('--mx', (e.clientX - r.left) + 'px');
+      card.style.setProperty('--my', (e.clientY - r.top) + 'px');
+    });
+  });
+</script>
+</body>
+</html>
